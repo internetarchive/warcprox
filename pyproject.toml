@@ -79,3 +79,6 @@ filterwarnings = [
   # urllib3 flags this as a warning, but we're doing this on purpose for testing
   "ignore: Unverified HTTPS request is being made to host",
 ]
+
+[tool.uv.extra-build-dependencies]
+uhashring = ["setuptools<81"]
