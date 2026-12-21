@@ -38,7 +38,8 @@ dependencies = [
   "urllib3>=1.23",
   "requests>=2.0.1",
   "PySocks>=1.6.8",
-  "cryptography>=49",
+  "cryptography>=49; python_version >= '3.10'",
+  "cryptography<49; python_version < '3.10'",
   "idna",
   "PyYAML>=5.1",
   "cachetools",
@@ -79,3 +80,6 @@ filterwarnings = [
   # urllib3 flags this as a warning, but we're doing this on purpose for testing
   "ignore: Unverified HTTPS request is being made to host",
 ]
+
+[tool.uv.extra-build-dependencies]
+uhashring = ["setuptools<81"]
