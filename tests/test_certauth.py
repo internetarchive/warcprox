@@ -3,7 +3,7 @@ import shutil
 
 from warcprox.certauth import main, CertificateAuthority
 import tempfile
-from OpenSSL import crypto
+from cryptography.hazmat.primitives.serialization import pkcs12
 import datetime
 import time
 
@@ -60,7 +60,7 @@ def test_create_root_already_exists():
     # remove now
     os.remove(TEST_CA_ROOT)
 
-# We have what might be some time zone issues with this right now
+# Fails: CertificateAuthority ignores cert_not_before (notBefore is always "now")
 @pytest.mark.xfail
 def test_create_root_subdir():
     # create a new cert in a subdirectory
@@ -81,13 +81,7 @@ def test_create_root_subdir():
     expected_not_before = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=60 * 60)
     expected_not_after = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=60 * 60 * 24 * 3)
 
-    cert = crypto.load_pkcs12(buff).get_certificate()
+    _, cert, _ = pkcs12.load_key_and_certificates(buff, None)
 
-    actual_not_before = datetime.datetime.strptime(
-            cert.get_notBefore().decode('ascii'), '%Y%m%d%H%M%S%z')
-    actual_not_after = datetime.datetime.strptime(
-            cert.get_notAfter().decode('ascii'), '%Y%m%d%H%M%S%z')
-
-    time.mktime(expected_not_before.utctimetuple())
-    assert abs(time.mktime(actual_not_before.utctimetuple()) - time.mktime(expected_not_before.utctimetuple())) < 10
-    assert abs(time.mktime(actual_not_after.utctimetuple()) - time.mktime(expected_not_after.utctimetuple())) < 10
+    assert abs((cert.not_valid_before_utc - expected_not_before).total_seconds()) < 10
+    assert abs((cert.not_valid_after_utc - expected_not_after).total_seconds()) < 10
