@@ -29,7 +29,10 @@ import sys
 import ssl
 import re
 import tempfile
-import OpenSSL
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 import os
 import shutil
 import requests
@@ -341,23 +344,23 @@ def cert(request):
     request.addfinalizer(fin)
 
     try:
-        key = OpenSSL.crypto.PKey()
-        key.generate_key(OpenSSL.crypto.TYPE_RSA, 2048)
-        req = OpenSSL.crypto.X509Req()
-        req.get_subject().CN = 'localhost'
-        req.set_pubkey(key)
-        req.sign(key, 'sha1')
-        cert = OpenSSL.crypto.X509()
-        cert.set_subject(req.get_subject())
-        cert.set_serial_number(0)
-        cert.gmtime_adj_notBefore(0)
-        cert.gmtime_adj_notAfter(2*60*60) # valid for 2hrs
-        cert.set_issuer(cert.get_subject())
-        cert.set_pubkey(req.get_pubkey())
-        cert.sign(key, 'sha1')
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'localhost')])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cert = x509.CertificateBuilder(
+        ).subject_name(name
+        ).issuer_name(name
+        ).public_key(key.public_key()
+        ).serial_number(x509.random_serial_number()
+        ).not_valid_before(now
+        ).not_valid_after(now + datetime.timedelta(hours=2)
+        ).sign(key, hashes.SHA256())
 
-        f.write(OpenSSL.crypto.dump_privatekey(OpenSSL.SSL.FILETYPE_PEM, key))
-        f.write(OpenSSL.crypto.dump_certificate(OpenSSL.SSL.FILETYPE_PEM, cert))
+        f.write(key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption()))
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
 
         logging.info('generated self-signed certificate {}'.format(f.name))
         return f.name
