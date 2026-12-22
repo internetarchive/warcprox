@@ -15,11 +15,10 @@ maintainers = [
 description = "WARC writing MITM HTTP/S proxy"
 readme = "README.rst"
 license = "GPL-2.0-or-later"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -38,8 +37,7 @@ dependencies = [
   "urllib3>=1.23",
   "requests>=2.0.1",
   "PySocks>=1.6.8",
-  "cryptography>=49; python_version >= '3.10'",
-  "cryptography<49; python_version < '3.10'",
+  "cryptography>=49",
   "idna",
   "PyYAML>=5.1",
   "cachetools",

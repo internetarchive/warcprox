@@ -19,7 +19,7 @@ Warcprox was originally based on `pymiproxy
 
 Getting started
 ===============
-Warcprox runs on python 3.4+.
+Warcprox runs on python 3.10+.
 
 To install latest release run::
 
