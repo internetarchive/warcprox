@@ -1852,6 +1852,40 @@ def test_via_response_header(warcprox_, http_daemon, archiving_proxies, playback
                 elif record.rec_type == 'request':
                     assert record.http_headers.get_header('via') == '1.1 warcprox'
 
+@pytest.mark.parametrize('path', ['//double/slash', '///triple/slash;p?q=1'])
+@pytest.mark.parametrize('scheme', ['http', 'https'])
+def test_leading_slashes(warcprox_, http_daemon, https_daemon, scheme, path):
+    # see https://github.com/internetarchive/warcprox/issues/265
+    urls_before = warcprox_.proxy.running_stats.urls
+
+    # `requests` collapses leading slashes itself, so use http.client
+    proxy = ('localhost', warcprox_.proxy.server_port)
+    if scheme == 'http':
+        url = f'http://localhost:{http_daemon.server_port}{path}'
+        conn = http_client.HTTPConnection(*proxy, timeout=10)
+        conn.request('GET', url)
+    else:
+        url = f'https://localhost:{https_daemon.server_port}{path}'
+        conn = http_client.HTTPSConnection(
+                *proxy, timeout=10, context=ssl._create_unverified_context())
+        conn.set_tunnel('localhost', https_daemon.server_port)
+        conn.request('GET', path)
+    conn.getresponse().read()
+    conn.close()
+
+    # wait for postfetch chain
+    wait(lambda: warcprox_.proxy.running_stats.urls - urls_before == 1)
+
+    # the request record holds the exact bytes sent to the remote server
+    requests_sent = {}
+    warc = warcprox_.warc_writer_processor.writer_pool.default_warc_writer.path
+    with open(warc, 'rb') as f:
+        for record in warcio.archiveiterator.ArchiveIterator(f):
+            if record.rec_type == 'request':
+                target_uri = record.rec_headers.get_header('warc-target-uri')
+                requests_sent[target_uri] = record.http_headers.statusline
+    assert requests_sent.get(url) == f'{path} HTTP/1.1'
+
 def test_slash_in_warc_prefix(warcprox_, http_daemon, archiving_proxies):
     url = 'http://localhost:%s/b/b' % http_daemon.server_port
     headers = {"Warcprox-Meta": json.dumps({"warc-prefix":"../../../../etc/a"})}
