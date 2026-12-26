@@ -230,6 +230,15 @@ class MitmProxyHandler(http_server.BaseHTTPRequestHandler):
         request.settimeout(self._socket_timeout)
         http_server.BaseHTTPRequestHandler.__init__(self, request, client_address, server)
 
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        # BaseHTTPRequestHandler collapses leading slashes in self.path to
+        # protect web servers from open redirects (python/cpython#87389), but
+        # a proxy has to request exactly the path that the client asked for.
+        self.path = self.requestline.split()[1]
+        return True
+
     def _determine_host_port(self):
         # Get hostname and port to connect to
         if self.is_connect:
@@ -243,9 +252,10 @@ class MitmProxyHandler(http_server.BaseHTTPRequestHandler):
                             self.requestline))
             host = u.hostname
             self.port = u.port or 80
-            self.path = urllib_parse.urlunparse(
+            # urlunparse() would prepend '//' to a path starting with '//'
+            self.path = (u.path or '/') + urllib_parse.urlunparse(
                 urllib_parse.ParseResult(
-                    scheme='', netloc='', params=u.params, path=u.path or '/',
+                    scheme='', netloc='', params=u.params, path='',
                     query=u.query, fragment=u.fragment))
         self.hostname = urlcanon.normalize_host(host).decode('ascii')
 
