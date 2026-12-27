@@ -214,10 +214,16 @@ def _build_arg_parser(prog='warcprox', show_hidden=False):
             default=None, help='host:port of socks proxy, used for all traffic if activated')
     arg_parser.add_argument(
             '--socks-proxy-username', dest='socks_proxy_username',
-            default=None, help='optional socks proxy username')
+            default=os.environ.get('WARCPROX_SOCKS_PROXY_USERNAME'), help=(
+                'optional socks proxy username; may also be set via the '
+                'WARCPROX_SOCKS_PROXY_USERNAME environment variable'))
     arg_parser.add_argument(
             '--socks-proxy-password', dest='socks_proxy_password',
-            default=None, help='optional socks proxy password')
+            default=os.environ.get('WARCPROX_SOCKS_PROXY_PASSWORD'), help=(
+                'optional socks proxy password; prefer setting it via the '
+                'WARCPROX_SOCKS_PROXY_PASSWORD environment variable, since '
+                'command line arguments are visible to other users (e.g. '
+                'via ps)'))
     hidden.add_argument(
             '--socket-timeout', dest='socket_timeout', type=float, default=60,
             help=suppress(
