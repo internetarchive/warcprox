@@ -70,6 +70,24 @@ running warcprox instance, including:
 
 For warcprox API documentation, see: `<api.rst>`_.
 
+Blocking requests to networks
+=============================
+The ``--blocked-networks`` command line option takes a comma-separated list of
+networks in CIDR notation (e.g. ``103.74.19.0/24``) and/or individual IP
+addresses (e.g. ``162.218.57.204``). Warcprox refuses to connect to any
+address in these networks and responds with an http ``403``::
+
+    warcprox --blocked-networks 103.74.19.0/24,162.218.57.204,2606:4700::/32
+
+A request is blocked both when its target is a literal IP address in a blocked
+network and when its hostname resolves to an address in a blocked network; in
+the latter case warcprox closes the connection to the remote server before
+sending the request. This is useful for preventing warcprox from fetching
+internal or otherwise sensitive hosts. IPv4-mapped IPv6 addresses are matched as
+their IPv4 form. The check relies on the remote IP address, so it does not apply
+when traffic is routed through a SOCKS or Tor proxy. See `<api.rst#blocked-networks-command-line-option>`_
+for more information.
+
 Deduplication
 =============
 Warcprox avoids archiving redundant content by "deduplicating" it. The process

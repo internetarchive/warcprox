@@ -91,6 +91,40 @@ def decompress_blocks(compressed_blocks_b64):
                 'request rejected by warcprox: invalid JSON in '
                 'compressed_blocks: %s' % e)
 
+def parse_networks(networks_str):
+    '''
+    Parses a comma-separated list of networks (CIDR notation) and/or bare IP
+    addresses into a list of ipaddress network objects, for --blocked-networks.
+    A bare IP such as "195.251.123.110" becomes a single-host network (/32 or
+    /128). Surrounding whitespace and empty items are ignored. Raises
+    ValueError if an item is not a valid network or IP address.
+    '''
+    networks = []
+    if not networks_str:
+        return networks
+    for item in networks_str.split(','):
+        item = item.strip()
+        if item:
+            networks.append(ipaddress.ip_network(item, strict=False))
+    return networks
+
+def ip_in_networks(ip, networks):
+    '''
+    Returns True if `ip` (a string, possibly carrying an IPv6 zone id) falls
+    within any of `networks` (a list of ipaddress network objects). An
+    IPv4-mapped IPv6 address is compared as its IPv4 form.
+    '''
+    if not networks:
+        return False
+    try:
+        addr = ipaddress.ip_address(ip.split('%', 1)[0])
+    except ValueError:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return any(
+            addr.version == net.version and addr in net for net in networks)
+
 def is_local_address(ip):
     '''
     Returns True if `ip` (a string as returned by `socket.getpeername()`)
@@ -122,6 +156,9 @@ class WarcProxyHandler(warcprox.mitmproxy.MitmProxyHandler):
     # self.server is WarcProxy
     logger = logging.getLogger("warcprox.warcprox.WarcProxyHandler")
     allow_localhost = False
+    # list of ipaddress network objects; populated from the --blocked-networks
+    # option by SingleThreadedWarcProxy.__init__
+    blocked_networks = []
 
     def _enforce_blocks(self, warcprox_meta):
         """
@@ -244,16 +281,84 @@ class WarcProxyHandler(warcprox.mitmproxy.MitmProxyHandler):
                 del warcprox_meta['compressed_blocks']
             self._enforce_blocks(warcprox_meta)
 
+    def _blocked_network_response(self, ip):
+        '''
+        Sends a 403 response and raises `warcprox.RequestBlockedByRule` because
+        `ip` is in a network blocked by the --blocked-networks option.
+        '''
+        body = ("request rejected by warcprox: %s is in a network blocked by "
+                "--blocked-networks\n" % ip).encode("utf-8")
+        self.send_response(403, "Forbidden")
+        self.send_header("Content-Type", "text/plain;charset=utf-8")
+        self.send_header("Connection", "close")
+        self.send_header("Content-Length", len(body))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        self.connection.close()
+        raise warcprox.RequestBlockedByRule(
+                "%s 403 %s %s -- %s blocked by --blocked-networks" % (
+                    self.client_address[0], self.command, self.url, ip))
+
+    def _enforce_blocked_networks_preconnect(self):
+        '''
+        If the request target is a literal IP address in a --blocked-networks
+        range, rejects it with 403 before any connection is opened.
+        '''
+        if not self.blocked_networks:
+            return
+        try:
+            ipaddress.ip_address(self.hostname)
+        except ValueError:
+            # not a literal IP; it will be checked after DNS resolution and
+            # connection, against the actual remote IP
+            return
+        if ip_in_networks(self.hostname, self.blocked_networks):
+            self._blocked_network_response(self.hostname)
+
+    def _enforce_blocked_networks_postconnect(self):
+        '''
+        Rejects with 403 if the connected remote IP is in a --blocked-networks
+        range. This catches hostnames that resolve into a blocked network. No
+        request bytes have been sent to the remote server yet, and the upstream
+        connection is torn down before responding.
+
+        Note: when traffic is routed through a SOCKS/tor proxy the peer is the
+        proxy (remote DNS), so this check does not apply in that case.
+        '''
+        if not self.blocked_networks:
+            return
+        try:
+            remote_ip = self._remote_server_conn.sock.getpeername()[0]
+        except OSError:
+            return
+        if ip_in_networks(remote_ip, self.blocked_networks):
+            for teardown in (
+                    lambda: self._remote_server_conn.sock.shutdown(
+                        socket.SHUT_RDWR),
+                    lambda: self._remote_server_conn.sock.close()):
+                try:
+                    teardown()
+                except OSError:
+                    pass
+            self._blocked_network_response(remote_ip)
+
     def _connect_to_remote_server(self):
         '''
         Wraps `MitmProxyHandler._connect_to_remote_server`, first enforcing
-        limits and block rules in the Warcprox-Meta request header, if any.
-        Raises `warcprox.RequestBlockedByRule` if a rule has been enforced.
-        Otherwise calls `MitmProxyHandler._connect_to_remote_server`, which
-        initializes `self._remote_server_conn`.
+        limits and block rules in the Warcprox-Meta request header, if any, and
+        the --blocked-networks option. Raises `warcprox.RequestBlockedByRule`
+        if a rule has been enforced. Otherwise calls
+        `MitmProxyHandler._connect_to_remote_server`, which initializes
+        `self._remote_server_conn`, then rejects the request if the remote IP is
+        in a blocked network.
         '''
         self._enforce_limits_and_blocks()
-        return warcprox.mitmproxy.MitmProxyHandler._connect_to_remote_server(self)
+        self._enforce_blocked_networks_preconnect()
+        sock = warcprox.mitmproxy.MitmProxyHandler._connect_to_remote_server(
+                self)
+        self._enforce_blocked_networks_postconnect()
+        return sock
 
     def _parse_warcprox_meta(self):
         '''
@@ -564,6 +669,9 @@ class SingleThreadedWarcProxy(warcprox.mitmproxy.SingleThreadedMitmProxy):
 
         warcprox.mitmproxy.SingleThreadedMitmProxy.__init__(
                 self, WarcProxyHandler, options)
+
+        WarcProxyHandler.blocked_networks = parse_networks(
+                options.blocked_networks)
 
         self.status_callback = status_callback
         self.stats_db = stats_db
