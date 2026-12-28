@@ -109,12 +109,12 @@ warcprox will write a warc record that looks like this::
 ==========================================
 
 The ``--blocked-networks`` command line option takes a comma-separated list of
-networks in CIDR notation (e.g. ``83.212.10.0/24``) and/or individual IP
-addresses (e.g. ``195.251.123.110``). Warcprox refuses to connect to any
+networks in CIDR notation (e.g. ``103.74.19.0/24``) and/or individual IP
+addresses (e.g. ``162.218.57.204``). Warcprox refuses to connect to any
 address that falls within one of these networks and responds with an http
 ``403``::
 
-    warcprox --blocked-networks 83.212.10.0/24,195.251.123.110,2001:db8::/32
+    warcprox --blocked-networks 103.74.19.0/24,162.218.57.204,2606:4700::/32
 
 A request is blocked both when its target is a literal IP address in a blocked
 network, and when its hostname resolves to an address in a blocked network. In
@@ -123,7 +123,7 @@ sending the request, so no request bytes reach the blocked host. This is useful
 for preventing warcprox from fetching internal or otherwise sensitive hosts
 (e.g. link-local or private-range addresses).
 
-IPv4-mapped IPv6 addresses (e.g. ``::ffff:83.212.10.5``) are matched as their
+IPv4-mapped IPv6 addresses (e.g. ``::ffff:103.74.19.5``) are matched as their
 IPv4 form, so they cannot be used to bypass a blocked IPv4 range. Because the
 check relies on the remote IP address warcprox connects to, it does not apply
 when traffic is routed through a SOCKS or Tor proxy (``--socks-proxy`` /
@@ -132,15 +132,15 @@ connects to the host.
 
 An example::
 
-    $ curl -iksS --proxy localhost:8000 http://195.251.123.110/foo
+    $ curl -iksS --proxy localhost:8000 http://162.218.57.204/foo
     HTTP/1.0 403 Forbidden
     Server: BaseHTTP/0.6 Python/3.11.2
     Date: Mon, 28 Dec 2026 20:05:24 GMT
     Content-Type: text/plain;charset=utf-8
     Connection: close
-    Content-Length: 78
+    Content-Length: 91
 
-    request rejected by warcprox: 195.251.123.110 is in a network blocked by --blocked-networks
+    request rejected by warcprox: 162.218.57.204 is in a network blocked by --blocked-networks
 
 ``Warcprox-Meta`` http request header
 =====================================

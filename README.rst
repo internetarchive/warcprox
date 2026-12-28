@@ -73,11 +73,11 @@ For warcprox API documentation, see: `<api.rst>`_.
 Blocking requests to networks
 =============================
 The ``--blocked-networks`` command line option takes a comma-separated list of
-networks in CIDR notation (e.g. ``83.212.10.0/24``) and/or individual IP
-addresses (e.g. ``195.251.123.110``). Warcprox refuses to connect to any
+networks in CIDR notation (e.g. ``103.74.19.0/24``) and/or individual IP
+addresses (e.g. ``162.218.57.204``). Warcprox refuses to connect to any
 address in these networks and responds with an http ``403``::
 
-    warcprox --blocked-networks 83.212.10.0/24,195.251.123.110,2001:db8::/32
+    warcprox --blocked-networks 103.74.19.0/24,162.218.57.204,2606:4700::/32
 
 A request is blocked both when its target is a literal IP address in a blocked
 network and when its hostname resolves to an address in a blocked network; in
