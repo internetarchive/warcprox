@@ -70,7 +70,29 @@ class CertificateAuthority:
 
         self._lock = threading.Lock()
 
+    def _check_host_filename_safe(self, host):
+        '''
+        Raises ValueError if `host` would not be a safe filename within
+        `certs_dir`.
+
+        A real hostname never contains a path separator or a null byte, so
+        rejecting those prevents a malicious proxy request (e.g. an https
+        CONNECT to "/home/user/.ssh/authorized_keys" or "../../x") from
+        causing a key/cert file to be written outside `certs_dir`. As defense
+        in depth, we also confirm the resolved path's parent is `certs_dir`.
+        '''
+        if (not host or host in ('.', '..')
+                or '/' in host or '\\' in host or '\0' in host):
+            raise ValueError(
+                    'refusing to create cert for unsafe host name %r' % host)
+        certs_dir = os.path.abspath(self.certs_dir)
+        host_path = os.path.abspath(os.path.join(certs_dir, host) + '.pem')
+        if os.path.dirname(host_path) != certs_dir:
+            raise ValueError(
+                    'refusing to create cert for unsafe host name %r' % host)
+
     def cert_for_host(self, host, overwrite=False, wildcard=False):
+        self._check_host_filename_safe(host)
         with self._lock:
             host_filename = os.path.join(self.certs_dir, host) + '.pem'
 

@@ -53,6 +53,29 @@ def test_create_already_exists():
     # remove now
     os.remove(certfile)
 
+@pytest.mark.parametrize('bad_host', [
+    '/etc/evil', '../../evil', '..', '.', '',
+    'foo/../../evil', 'a/b', 'a\\b', 'evil\x00.com', '/tmp/evil',
+])
+def test_cert_for_host_rejects_unsafe_host(bad_host):
+    # A malicious https CONNECT target must not cause a key/cert file to be
+    # written outside certs_dir (see security finding #2).
+    ca = CertificateAuthority(TEST_CA_ROOT, TEST_CA_DIR, 'Test CA')
+    before = set(os.listdir(TEST_CA_DIR))
+    with pytest.raises(ValueError):
+        ca.cert_for_host(bad_host)
+    with pytest.raises(ValueError):
+        ca.get_wildcard_cert(bad_host)
+    # nothing new written anywhere in certs_dir
+    assert set(os.listdir(TEST_CA_DIR)) == before
+
+def test_cert_for_host_absolute_path_not_written(tmp_path):
+    ca = CertificateAuthority(TEST_CA_ROOT, TEST_CA_DIR, 'Test CA')
+    target = str(tmp_path / 'pwn')
+    with pytest.raises(ValueError):
+        ca.cert_for_host(target)
+    assert not os.path.exists(target + '.pem')
+
 def test_create_root_already_exists():
     ret = main([TEST_CA_ROOT])
     # not created, already exists
