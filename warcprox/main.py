@@ -246,6 +246,14 @@ def _build_arg_parser(prog='warcprox', show_hidden=False):
             '--max-resource-size', dest='max_resource_size', type=int,
             default=None, help='maximum resource size limit in bytes')
     arg_parser.add_argument(
+            '--blocked-networks', dest='blocked_networks', default=None,
+            help=(
+                'comma-separated list of networks in CIDR notation '
+                '(e.g. 83.212.10.0/24) and/or IP addresses '
+                '(e.g. 195.251.123.110) that warcprox will refuse to connect '
+                'to; a request whose target is or resolves to a blocked '
+                'address is rejected with a 403 response'))
+    arg_parser.add_argument(
             '--crawl-log-dir', dest='crawl_log_dir', default=None, help=(
                 'if specified, write crawl log files in the specified '
                 'directory; one crawl log is written per warc filename '
@@ -329,6 +337,12 @@ def parse_args(argv):
         hashlib.new(args.digest_algorithm)
     except Exception as e:
         logging.fatal(e)
+        exit(1)
+
+    try:
+        warcprox.warcproxy.parse_networks(args.blocked_networks)
+    except ValueError as e:
+        logging.fatal('invalid --blocked-networks value: %s', e)
         exit(1)
 
     return args

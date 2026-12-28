@@ -2574,6 +2574,43 @@ def test_decompress_blocks_rejects_malformed(payload):
         decompress_blocks(payload)
 
 
+def test_parse_networks():
+    import ipaddress
+    from warcprox.warcproxy import parse_networks
+    assert parse_networks(None) == []
+    assert parse_networks('') == []
+    assert parse_networks('  ,, ') == []
+    nets = parse_networks(
+            '83.212.10.152/24, 195.251.123.110 ,2001:db8::/32')
+    # a CIDR with host bits set is accepted (strict=False) and masked
+    assert ipaddress.ip_network('83.212.10.0/24') in nets
+    # a bare IP becomes a single-host network
+    assert ipaddress.ip_network('195.251.123.110/32') in nets
+    assert ipaddress.ip_network('2001:db8::/32') in nets
+    with pytest.raises(ValueError):
+        parse_networks('not-a-network')
+    with pytest.raises(ValueError):
+        parse_networks('10.0.0.0/33')
+
+def test_ip_in_networks():
+    from warcprox.warcproxy import parse_networks, ip_in_networks
+    nets = parse_networks('83.212.10.0/24,195.251.123.110,2001:db8::/32')
+    assert ip_in_networks('83.212.10.1', nets)
+    assert ip_in_networks('83.212.10.254', nets)
+    assert not ip_in_networks('83.212.11.1', nets)
+    assert ip_in_networks('195.251.123.110', nets)
+    assert not ip_in_networks('195.251.123.111', nets)
+    assert ip_in_networks('2001:db8::1', nets)
+    assert not ip_in_networks('2001:dead::1', nets)
+    # an IPv4-mapped IPv6 address is matched as its IPv4 form (no bypass)
+    assert ip_in_networks('::ffff:83.212.10.5', nets)
+    # an IPv6 zone id is tolerated
+    assert ip_in_networks('2001:db8::1%eth0', nets)
+    # garbage and empty-network-list are never "in"
+    assert not ip_in_networks('not-an-ip', nets)
+    assert not ip_in_networks('10.0.0.1', [])
+
+
 if __name__ == '__main__':
     pytest.main()
 
