@@ -1,6 +1,6 @@
 [project]
 name = "warcprox"
-version = "2.14.0"
+version = "2.14.1"
 authors = [
   { name="Noah Levitt", email="nlevitt@archive.org" },
 ]
