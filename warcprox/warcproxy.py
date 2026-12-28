@@ -34,7 +34,62 @@ import hashlib
 import re
 import zlib
 import base64
+import binascii
 import ipaddress
+
+# Maximum size in bytes of the decompressed 'compressed_blocks' value from a
+# Warcprox-Meta header. Decompressing without a cap allows a decompression-bomb
+# memory DoS: the header line is limited to a few MiB, but zlib can expand that
+# by several orders of magnitude (gigabytes). 32 MiB is far more than any real
+# set of block rules needs.
+MAX_COMPRESSED_BLOCKS_SIZE = 32 * 1024 * 1024
+
+def decompress_blocks(compressed_blocks_b64):
+    '''
+    Decodes and decompresses the base64-encoded, zlib-compressed
+    'compressed_blocks' value from a Warcprox-Meta header and returns the
+    parsed JSON value (a list of block rules).
+
+    Enforces a hard cap (`MAX_COMPRESSED_BLOCKS_SIZE`) on the decompressed size
+    to prevent a decompression-bomb memory DoS. Raises `warcprox.BadRequest` on
+    malformed base64/zlib/JSON input or when the cap is exceeded.
+    '''
+    try:
+        compressed = base64.b64decode(compressed_blocks_b64)
+    except (binascii.Error, ValueError) as e:
+        raise warcprox.BadRequest(
+                'request rejected by warcprox: invalid base64 in '
+                'compressed_blocks: %s' % e)
+
+    decompressor = zlib.decompressobj()
+    decompressed = bytearray()
+    to_process = compressed
+    try:
+        while to_process:
+            decompressed += decompressor.decompress(
+                    to_process, zlib.DEF_BUF_SIZE)
+            if len(decompressed) > MAX_COMPRESSED_BLOCKS_SIZE:
+                raise warcprox.BadRequest(
+                        'request rejected by warcprox: decompressed '
+                        'compressed_blocks exceeds %d bytes'
+                        % MAX_COMPRESSED_BLOCKS_SIZE)
+            to_process = decompressor.unconsumed_tail
+        decompressed += decompressor.flush()
+    except zlib.error as e:
+        raise warcprox.BadRequest(
+                'request rejected by warcprox: invalid zlib data in '
+                'compressed_blocks: %s' % e)
+    if len(decompressed) > MAX_COMPRESSED_BLOCKS_SIZE:
+        raise warcprox.BadRequest(
+                'request rejected by warcprox: decompressed compressed_blocks '
+                'exceeds %d bytes' % MAX_COMPRESSED_BLOCKS_SIZE)
+
+    try:
+        return json.loads(decompressed.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise warcprox.BadRequest(
+                'request rejected by warcprox: invalid JSON in '
+                'compressed_blocks: %s' % e)
 
 def is_local_address(ip):
     '''
@@ -181,10 +236,10 @@ class WarcProxyHandler(warcprox.mitmproxy.MitmProxyHandler):
             self._security_check(warcprox_meta)
             self._enforce_limits(warcprox_meta)
             if 'compressed_blocks' in warcprox_meta:
-                # b64decode and decompress
-                blocks_decompressed = zlib.decompress(base64.b64decode(warcprox_meta['compressed_blocks']))
-                # decode() and json.loads
-                warcprox_meta['blocks'] = json.loads(blocks_decompressed.decode())
+                # b64decode and decompress, with a hard cap on the decompressed
+                # size to avoid a decompression-bomb memory DoS
+                warcprox_meta['blocks'] = decompress_blocks(
+                        warcprox_meta['compressed_blocks'])
                 # delete compressed_blocks (just in case?)
                 del warcprox_meta['compressed_blocks']
             self._enforce_blocks(warcprox_meta)

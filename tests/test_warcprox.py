@@ -38,6 +38,7 @@ import shutil
 import requests
 import re
 import json
+import base64
 import random
 import doublethink
 from hanzo import warctools
@@ -2541,6 +2542,36 @@ def test_mimetype_filter_reject(
     response = requests.get(url, proxies=playback_proxies, verify=False)
     assert response.status_code == HTTPStatus.NOT_FOUND
     assert response.content == b'404 Not in Archive\n'
+
+
+def test_decompress_blocks_roundtrip():
+    import base64, zlib
+    from warcprox.warcproxy import decompress_blocks
+    blocks = [{"ssurt": "com,example,//http:/"}, {"domain": "malware.us"}]
+    payload = base64.b64encode(
+            zlib.compress(json.dumps(blocks).encode('utf-8'))).decode('ascii')
+    assert decompress_blocks(payload) == blocks
+
+def test_decompress_blocks_rejects_bomb():
+    # a few hundred KiB of base64 header expands to ~300 MiB; must be rejected
+    # rather than decompressed into memory (decompression-bomb DoS)
+    import base64, zlib
+    from warcprox.warcproxy import decompress_blocks, MAX_COMPRESSED_BLOCKS_SIZE
+    bomb = base64.b64encode(zlib.compress(
+            b'[' + b' ' * (MAX_COMPRESSED_BLOCKS_SIZE + (10 << 20)) + b']',
+            9)).decode('ascii')
+    with pytest.raises(warcprox.BadRequest):
+        decompress_blocks(bomb)
+
+@pytest.mark.parametrize('payload', [
+    'not valid base64!!!',
+    base64.b64encode(b'not zlib data').decode('ascii'),
+    base64.b64encode(__import__('zlib').compress(b'{not json')).decode('ascii'),
+])
+def test_decompress_blocks_rejects_malformed(payload):
+    from warcprox.warcproxy import decompress_blocks
+    with pytest.raises(warcprox.BadRequest):
+        decompress_blocks(payload)
 
 
 if __name__ == '__main__':
