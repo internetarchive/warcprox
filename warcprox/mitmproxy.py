@@ -58,7 +58,6 @@ import concurrent.futures
 import urlcanon
 import time
 import collections
-import cProfile
 from urllib3 import PoolManager
 from urllib3.util import is_connection_dropped
 from urllib3.exceptions import TimeoutError, HTTPError, NewConnectionError
@@ -751,7 +750,7 @@ class PooledMitmProxy(PooledMixIn, MitmProxy):
     def __init__(self, options=warcprox.Options()):
         PooledMixIn.__init__(self, options.max_threads)
         MitmProxy.__init__(self)
-        self.profilers = collections.defaultdict(cProfile.Profile)
+        self.profilers = collections.defaultdict(warcprox.ThreadProfile)
         self.shutting_down = False
 
         if options.profile:
@@ -761,9 +760,7 @@ class PooledMitmProxy(PooledMixIn, MitmProxy):
 
     def _profile_process_request_thread(self, request, client_address):
         profiler = self.profilers[threading.current_thread().ident]
-        profiler.enable()
-        self._process_request_thread(request, client_address)
-        profiler.disable()
+        profiler.runcall(self._process_request_thread, request, client_address)
 
     def _process_request_thread(self, request, client_address):
         '''

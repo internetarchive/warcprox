@@ -32,6 +32,35 @@ import json
 
 __version__ = _version('warcprox')
 
+if sys.version_info < (3, 12):
+    from cProfile import Profile as ThreadProfile
+else:
+    import copy
+    import profile
+
+    class ThreadProfile(profile.Profile):
+        # cProfile uses a single interpreter-wide monitoring slot on 3.12+.
+        # The Python profiler uses a separate hook for each thread.
+        def __init__(self):
+            super().__init__(timer=time.perf_counter)
+            dispatch = self.dispatcher
+
+            def dispatch_event(frame, event, arg):
+                # If another thread is already profiling, setprofile itself
+                # can emit a c_return without a matching c_call on this thread.
+                if arg is not sys.setprofile:
+                    dispatch(frame, event, arg)
+
+            self.dispatcher = dispatch_event
+
+        def create_stats(self):
+            # The controller periodically dumps stats from live threads.
+            # Don't unwind the running profiler's stack or iterate a changing dict.
+            snapshot = copy.copy(self)
+            snapshot.timings = self.timings.copy()
+            snapshot.snapshot_stats()
+            self.stats = snapshot.stats
+
 def digest_str(hash_obj, base32=False):
     import base64
     return hash_obj.name.encode('utf-8') + b':' + (
@@ -102,11 +131,8 @@ class BasePostfetchProcessor(threading.Thread):
     def run(self):
         try:
             if self.options.profile:
-                import cProfile
-                self.profiler = cProfile.Profile()
-                self.profiler.enable()
-                self._run()
-                self.profiler.disable()
+                self.profiler = ThreadProfile()
+                self.profiler.runcall(self._run)
             else:
                 self._run()
         except:
